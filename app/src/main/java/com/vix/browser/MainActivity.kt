@@ -70,7 +70,7 @@ class MainActivity : Activity() {
 
         address = EditText(this).apply {
             hint = "Search or enter address"
-            singleLine = true
+            isSingleLine = true
             textSize = 15f
             setTextColor(Color.WHITE)
             setHintTextColor(Color.LTGRAY)

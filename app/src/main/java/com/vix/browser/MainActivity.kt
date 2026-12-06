@@ -9,39 +9,58 @@ import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import android.content.Intent
 import android.net.Uri
+import java.io.ByteArrayInputStream
 
 class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var address: EditText
     private lateinit var pageLabel: TextView
-    private var lightMode = false
+    private lateinit var homeScreen: ScrollView
+    private lateinit var browserContent: LinearLayout
+    private lateinit var root: LinearLayout
     private val blue = Color.rgb(40, 165, 255)
-    private val dark = Color.rgb(8, 11, 18)
-    private val panel = Color.rgb(19, 25, 37)
+    private val cyan = Color.rgb(117, 239, 255)
+    private val dark = Color.rgb(5, 9, 20)
+    private val panel = Color.rgb(11, 20, 38)
+    private val line = Color.rgb(25, 48, 78)
     private val prefs by lazy { getSharedPreferences("vix", MODE_PRIVATE) }
+    private val homeUrl = "https://www.google.com"
+
+    // Lightweight host-based filter. This is not a replacement for a full filter-list engine.
+    private val blockedHosts = setOf(
+        "doubleclick.net", "googlesyndication.com", "googleadservices.com",
+        "adservice.google.com", "adnxs.com", " تبلیغات.com",
+        "adform.net", "taboola.com", "outbrain.com", "popads.net",
+        "popcash.net", "adsterra.com", "trafficjunky.com", "ads.yahoo.com"
+    )
+
+    private fun adBlockEnabled() = prefs.getBoolean("adblock", true)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = dark
         window.navigationBarColor = dark
         buildUi()
-        web.loadUrl("https://www.google.com")
+        showHome()
     }
 
     private fun buildUi() {
-        val root = LinearLayout(this).apply {
+        root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(dark)
-            setPadding(14, 12, 14, 8)
+            setPadding(14, 10, 14, 8)
         }
 
         val brandRow = LinearLayout(this).apply {
@@ -49,96 +68,221 @@ class MainActivity : Activity() {
             setPadding(4, 4, 4, 12)
         }
         val brand = TextView(this).apply {
+            text = "V"
+            textSize = 24f
+            setTextColor(cyan)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 10, 0)
+        }
+        val brandName = TextView(this).apply {
             text = "VIX"
-            textSize = 25f
+            textSize = 23f
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.12f
         }
         val subtitle = TextView(this).apply {
             text = "  BROWSER"
-            textSize = 11f
+            textSize = 10f
             setTextColor(blue)
             typeface = Typeface.DEFAULT_BOLD
         }
         brandRow.addView(brand)
+        brandRow.addView(brandName)
         brandRow.addView(subtitle)
         val spacer = View(this)
         brandRow.addView(spacer, LinearLayout.LayoutParams(0, 1, 1f))
-        brandRow.addView(makeButton("☆") { saveBookmark() })
-        brandRow.addView(makeButton("⋮") { showMenu() })
+        brandRow.addView(makeButton("☆", 44) { saveBookmark() })
+        brandRow.addView(makeButton("⋮", 44) { showMenu() })
         root.addView(brandRow)
 
         address = EditText(this).apply {
-            hint = "Search or enter address"
+            hint = "Search or enter a website"
             isSingleLine = true
             textSize = 15f
             setTextColor(Color.WHITE)
-            setHintTextColor(Color.LTGRAY)
-            setPadding(18, 4, 12, 4)
+            setHintTextColor(Color.rgb(133, 154, 184))
+            setPadding(16, 4, 12, 4)
             setBackgroundColor(panel)
             imeOptions = EditorInfo.IME_ACTION_GO
+            setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_menu_search, 0, 0, 0)
             setOnEditorActionListener { _, action, _ ->
                 if (action == EditorInfo.IME_ACTION_GO || action == EditorInfo.IME_ACTION_DONE) {
                     navigate(text.toString()); true
                 } else false
             }
         }
-        root.addView(address, LinearLayout.LayoutParams(-1, 52).apply { bottomMargin = 10 })
+        root.addView(address, LinearLayout.LayoutParams(-1, 50).apply { bottomMargin = 8 })
 
         pageLabel = TextView(this).apply {
-            text = "READY"
+            text = "VIX HOME"
             textSize = 10f
+            letterSpacing = 0.12f
             setTextColor(blue)
-            setPadding(5, 0, 5, 8)
+            setPadding(5, 2, 5, 8)
         }
         root.addView(pageLabel)
 
+        homeScreen = buildHomeScreen()
+        root.addView(homeScreen, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        browserContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         web = WebView(this).apply {
             setBackgroundColor(Color.WHITE)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.loadsImagesAutomatically = true
             settings.javaScriptCanOpenWindowsAutomatically = false
+            settings.setSupportMultipleWindows(false)
             webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                    val uri = request?.url ?: return null
+                    if (request.isForMainFrame || !adBlockEnabled()) return null
+                    val host = uri.host?.lowercase() ?: return null
+                    val blocked = blockedHosts.any { host == it || host.endsWith(".$it") }
+                    return if (blocked) WebResourceResponse(
+                        "text/plain", "utf-8", ByteArrayInputStream(ByteArray(0))
+                    ) else null
+                }
+
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                     address.setText(url ?: "")
-                    pageLabel.text = "LOADING"
+                    pageLabel.text = "LOADING PAGE…"
                 }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     address.setText(url ?: "")
-                    pageLabel.text = "●  SECURE WEBVIEW"
+                    pageLabel.text = if (adBlockEnabled()) "●  VIX SHIELD ON" else "●  WEB PAGE"
+                    homeScreen.visibility = View.GONE
+                    browserContent.visibility = View.VISIBLE
                 }
-                override fun onReceivedError(view: WebView?, request: android.webkit.WebResourceRequest?, error: android.webkit.WebResourceError?) {
+
+                override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: android.webkit.WebResourceError?) {
                     if (request?.isForMainFrame == true) pageLabel.text = "PAGE COULD NOT LOAD"
                 }
             }
             webChromeClient = WebChromeClient()
         }
-        root.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
+        browserContent.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(browserContent, LinearLayout.LayoutParams(-1, 0, 1f))
+        browserContent.visibility = View.GONE
 
         val nav = LinearLayout(this).apply {
             gravity = Gravity.CENTER
-            setPadding(0, 10, 0, 2)
+            setPadding(0, 8, 0, 0)
         }
-        nav.addView(makeButton("‹") { if (web.canGoBack()) web.goBack() })
-        nav.addView(makeButton("›") { if (web.canGoForward()) web.goForward() })
-        nav.addView(makeButton("⌂") { web.loadUrl("https://www.google.com") })
-        nav.addView(makeButton("↻") { web.reload() })
-        nav.addView(makeButton("＋") { address.setText(""); address.requestFocus() })
+        nav.addView(makeButton("‹", 0) { if (web.canGoBack()) web.goBack() else showHome() })
+        nav.addView(makeButton("›", 0) { if (web.canGoForward()) web.goForward() })
+        nav.addView(makeButton("⌂", 0) { showHome() })
+        nav.addView(makeButton("↻", 0) { if (browserContent.visibility == View.VISIBLE) web.reload() else showHome() })
+        nav.addView(makeButton("＋", 0) { newTab() })
         root.addView(nav)
         setContentView(root)
     }
 
-    private fun makeButton(label: String, action: () -> Unit): Button {
+    private fun buildHomeScreen(): ScrollView {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(10, 22, 10, 22)
+        }
+        val orb = TextView(this).apply {
+            text = "V"
+            textSize = 54f
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(cyan)
+            setBackgroundColor(Color.rgb(12, 35, 66))
+            setPadding(28, 12, 28, 12)
+        }
+        content.addView(orb, LinearLayout.LayoutParams(112, 112).apply { bottomMargin = 18 })
+        val title = TextView(this).apply {
+            text = "VIX BROWSER"
+            textSize = 27f
+            letterSpacing = 0.12f
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+        }
+        content.addView(title)
+        val tagline = TextView(this).apply {
+            text = "A faster window to the web."
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(151, 174, 207))
+            setPadding(0, 7, 0, 22)
+        }
+        content.addView(tagline)
+
+        val section = TextView(this).apply {
+            text = "QUICK ACCESS"
+            textSize = 10f
+            letterSpacing = 0.15f
+            setTextColor(blue)
+            gravity = Gravity.CENTER
+            setPadding(0, 10, 0, 12)
+        }
+        content.addView(section)
+        val shortcuts = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        shortcuts.addView(shortcut("G", "Google") { navigate("google.com") })
+        shortcuts.addView(shortcut("▶", "YouTube") { navigate("youtube.com") })
+        shortcuts.addView(shortcut("W", "Wikipedia") { navigate("wikipedia.org") })
+        shortcuts.addView(shortcut("D", "DuckDuckGo") { navigate("duckduckgo.com") })
+        content.addView(shortcuts)
+
+        val shield = TextView(this).apply {
+            text = if (adBlockEnabled()) "🛡  VIX SHIELD IS ON" else "🛡  VIX SHIELD IS OFF"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(if (adBlockEnabled()) cyan else Color.LTGRAY)
+            setBackgroundColor(panel)
+            setPadding(16, 15, 16, 15)
+            setOnClickListener { toggleAdBlock(); showHome() }
+        }
+        content.addView(shield, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = 28
+            bottomMargin = 12
+        })
+        val hint = TextView(this).apply {
+            text = "Your web, your way. Tap ⋮ for bookmarks, extensions and settings."
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(105, 128, 160))
+        }
+        content.addView(hint)
+        return ScrollView(this).apply {
+            isFillViewport = true
+            addView(content)
+        }
+    }
+
+    private fun shortcut(symbol: String, label: String, action: () -> Unit): TextView {
+        return TextView(this).apply {
+            text = "$symbol\n$label"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setBackgroundColor(panel)
+            setPadding(10, 16, 10, 16)
+            setOnClickListener { action() }
+            layoutParams = LinearLayout.LayoutParams(0, 82, 1f).apply {
+                marginStart = 4
+                marginEnd = 4
+            }
+        }
+    }
+
+    private fun makeButton(label: String, width: Int, action: () -> Unit): Button {
         return Button(this).apply {
             text = label
-            textSize = 19f
+            textSize = 18f
             setTextColor(Color.WHITE)
             setBackgroundColor(panel)
             isAllCaps = false
-            setPadding(8, 0, 8, 0)
+            setPadding(5, 0, 5, 0)
+            minWidth = 0
             setOnClickListener { action() }
-            layoutParams = LinearLayout.LayoutParams(0, 46, 1f).apply {
+            layoutParams = LinearLayout.LayoutParams(if (width > 0) width else 0, 46, if (width > 0) 0f else 1f).apply {
                 marginStart = 3
                 marginEnd = 3
             }
@@ -153,11 +297,31 @@ class MainActivity : Activity() {
             value.contains(".") && !value.contains(" ") -> "https://$value"
             else -> "https://www.google.com/search?q=" + Uri.encode(value)
         }
+        homeScreen.visibility = View.GONE
+        browserContent.visibility = View.VISIBLE
         web.loadUrl(url)
     }
 
+    private fun showHome() {
+        address.setText("")
+        pageLabel.text = "VIX HOME"
+        browserContent.visibility = View.GONE
+        homeScreen.visibility = View.VISIBLE
+    }
+
+    private fun newTab() {
+        web.stopLoading()
+        web.loadUrl("about:blank")
+        showHome()
+        Toast.makeText(this, "New start page", Toast.LENGTH_SHORT).show()
+    }
+
     private fun saveBookmark() {
-        val url = web.url ?: return
+        val url = web.url
+        if (url.isNullOrBlank() || url == "about:blank") {
+            Toast.makeText(this, "Open a page first", Toast.LENGTH_SHORT).show()
+            return
+        }
         val old = prefs.getString("bookmarks", "") ?: ""
         val updated = (old.split("\n").filter { it.isNotBlank() } + url).distinct().joinToString("\n")
         prefs.edit().putString("bookmarks", updated).apply()
@@ -165,21 +329,73 @@ class MainActivity : Activity() {
     }
 
     private fun showMenu() {
-        val options = arrayOf("Bookmarks", "Toggle light/dark appearance", "About VIX")
+        val options = arrayOf(
+            "⌂   Home",
+            "☆   Bookmarks",
+            "🧩   Extensions",
+            if (adBlockEnabled()) "🛡   Ad blocker: ON" else "🛡   Ad blocker: OFF",
+            "⚙   Settings",
+            "ⓘ   About VIX"
+        )
         AlertDialog.Builder(this)
-            .setTitle("VIX Browser")
+            .setTitle("VIX MENU")
             .setItems(options) { _, which ->
                 when (which) {
-                    0 -> showBookmarks()
-                    1 -> {
-                        lightMode = !lightMode
-                        Toast.makeText(this, if (lightMode) "Light appearance selected for next update" else "Dark appearance selected", Toast.LENGTH_SHORT).show()
-                    }
-                    2 -> AlertDialog.Builder(this).setTitle("About VIX")
-                        .setMessage("VIX Browser 1.0\nPowered by Android System WebView. Desktop Chrome extensions are not supported.")
-                        .setPositiveButton("OK", null).show()
+                    0 -> showHome()
+                    1 -> showBookmarks()
+                    2 -> showExtensions()
+                    3 -> { toggleAdBlock(); showMenu() }
+                    4 -> showSettings()
+                    5 -> showAbout()
                 }
-            }.show()
+            }
+            .setNegativeButton("CLOSE", null)
+            .show()
+    }
+
+    private fun toggleAdBlock() {
+        val enabled = !adBlockEnabled()
+        prefs.edit().putBoolean("adblock", enabled).apply()
+        Toast.makeText(this, if (enabled) "VIX Shield enabled" else "VIX Shield disabled", Toast.LENGTH_SHORT).show()
+        if (::web.isInitialized) web.reload()
+    }
+
+    private fun showExtensions() {
+        val status = if (adBlockEnabled()) "ON" else "OFF"
+        AlertDialog.Builder(this)
+            .setTitle("VIX EXTENSIONS")
+            .setMessage(
+                "BUILT-IN\n\n🛡 VIX Shield — $status\nBlocks requests to a small set of known ad and tracker hosts.\n\nCOMING LATER\n\nReader mode\nCustom extension support\n\nNote: Android System WebView cannot install Chrome Web Store extensions like desktop Chrome."
+            )
+            .setPositiveButton("MANAGE VIX SHIELD") { _, _ -> toggleAdBlock() }
+            .setNegativeButton("CLOSE", null)
+            .show()
+    }
+
+    private fun showSettings() {
+        val options = arrayOf(
+            if (adBlockEnabled()) "Turn ad blocker OFF" else "Turn ad blocker ON",
+            "Clear browsing history",
+            "Open start page"
+        )
+        AlertDialog.Builder(this).setTitle("SETTINGS").setItems(options) { _, which ->
+            when (which) {
+                0 -> toggleAdBlock()
+                1 -> {
+                    web.clearHistory()
+                    Toast.makeText(this, "History cleared for this WebView session", Toast.LENGTH_SHORT).show()
+                }
+                2 -> showHome()
+            }
+        }.setNegativeButton("CLOSE", null).show()
+    }
+
+    private fun showAbout() {
+        AlertDialog.Builder(this)
+            .setTitle("ABOUT VIX")
+            .setMessage("VIX Browser 1.1\nA mobile-first browser powered by Android System WebView. Includes a custom start page, bookmarks, a working menu and basic host-based ad blocking.")
+            .setPositiveButton("GOT IT", null)
+            .show()
     }
 
     private fun showBookmarks() {
@@ -188,14 +404,18 @@ class MainActivity : Activity() {
             Toast.makeText(this, "No bookmarks saved yet", Toast.LENGTH_SHORT).show()
             return
         }
-        AlertDialog.Builder(this).setTitle("Bookmarks").setItems(items.toTypedArray()) { _, index ->
-            web.loadUrl(items[index])
-        }.setNegativeButton("Close", null).show()
+        AlertDialog.Builder(this).setTitle("BOOKMARKS").setItems(items.toTypedArray()) { _, index ->
+            navigate(items[index])
+        }.setNegativeButton("CLOSE", null).show()
     }
 
     @Deprecated("Deprecated in Android API")
     override fun onBackPressed() {
-        if (::web.isInitialized && web.canGoBack()) web.goBack() else super.onBackPressed()
+        when {
+            ::web.isInitialized && browserContent.visibility == View.VISIBLE && web.canGoBack() -> web.goBack()
+            ::homeScreen.isInitialized && browserContent.visibility == View.VISIBLE -> showHome()
+            else -> super.onBackPressed()
+        }
     }
 
     override fun onDestroy() {

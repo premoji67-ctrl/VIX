@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.webkit.CookieManager
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -35,6 +37,7 @@ class MainActivity : Activity() {
     private val dark = Color.rgb(5, 9, 20)
     private val panel = Color.rgb(11, 20, 38)
     private val line = Color.rgb(25, 48, 78)
+    private var incognito = false
     private val prefs by lazy { getSharedPreferences("vix", MODE_PRIVATE) }
     private val homeUrl = "https://www.google.com"
 
@@ -48,6 +51,9 @@ class MainActivity : Activity() {
 
     private fun adBlockEnabled() = prefs.getBoolean("adblock", true)
 
+    private fun capsule(color: Int = panel, stroke: Int = line, radius: Float = 28f): GradientDrawable =
+        GradientDrawable().apply { setColor(color); cornerRadius = radius; setStroke(1, stroke) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = dark
@@ -60,12 +66,13 @@ class MainActivity : Activity() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(dark)
-            setPadding(14, 10, 14, 8)
+            setPadding(16, 12, 16, 10)
         }
 
         val brandRow = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(4, 4, 4, 12)
+            setPadding(12, 8, 12, 8)
+            background = capsule()
         }
         val brand = TextView(this).apply {
             text = "V"
@@ -103,7 +110,7 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             setHintTextColor(Color.rgb(133, 154, 184))
             setPadding(16, 4, 12, 4)
-            setBackgroundColor(panel)
+            background = capsule(Color.rgb(10, 19, 37), blue, 34f)
             imeOptions = EditorInfo.IME_ACTION_GO
             setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_menu_search, 0, 0, 0)
             setOnEditorActionListener { _, action, _ ->
@@ -115,7 +122,7 @@ class MainActivity : Activity() {
         root.addView(address, LinearLayout.LayoutParams(-1, 50).apply { bottomMargin = 8 })
 
         pageLabel = TextView(this).apply {
-            text = "VIX HOME"
+            text = if (incognito) "INCOGNITO SESSION" else "YOUR SPACE  •  VIX HOME"
             textSize = 10f
             letterSpacing = 0.12f
             setTextColor(blue)
@@ -192,7 +199,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(cyan)
-            setBackgroundColor(Color.rgb(12, 35, 66))
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(9, 35, 72)); setStroke(2, blue) }
             setPadding(28, 12, 28, 12)
         }
         content.addView(orb, LinearLayout.LayoutParams(112, 112).apply { bottomMargin = 18 })
@@ -231,11 +238,11 @@ class MainActivity : Activity() {
         content.addView(shortcuts)
 
         val shield = TextView(this).apply {
-            text = if (adBlockEnabled()) "🛡  VIX SHIELD IS ON" else "🛡  VIX SHIELD IS OFF"
+            text = if (incognito) "◉  INCOGNITO IS ON" else if (adBlockEnabled()) "🛡  VIX SHIELD IS ON" else "🛡  VIX SHIELD IS OFF"
             textSize = 12f
             gravity = Gravity.CENTER
             setTextColor(if (adBlockEnabled()) cyan else Color.LTGRAY)
-            setBackgroundColor(panel)
+            background = capsule(Color.rgb(10, 26, 48), blue, 28f)
             setPadding(16, 15, 16, 15)
             setOnClickListener { toggleAdBlock(); showHome() }
         }
@@ -262,8 +269,8 @@ class MainActivity : Activity() {
             textSize = 12f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            setBackgroundColor(panel)
-            setPadding(10, 16, 10, 16)
+            background = capsule(Color.rgb(10, 20, 39), line, 24f)
+            setPadding(8, 16, 8, 16)
             setOnClickListener { action() }
             layoutParams = LinearLayout.LayoutParams(0, 82, 1f).apply {
                 marginStart = 4
@@ -277,7 +284,7 @@ class MainActivity : Activity() {
             text = label
             textSize = 18f
             setTextColor(Color.WHITE)
-            setBackgroundColor(panel)
+            background = capsule(Color.rgb(10, 20, 39), line, 24f)
             isAllCaps = false
             setPadding(5, 0, 5, 0)
             minWidth = 0
@@ -304,7 +311,7 @@ class MainActivity : Activity() {
 
     private fun showHome() {
         address.setText("")
-        pageLabel.text = "VIX HOME"
+        pageLabel.text = if (incognito) "INCOGNITO SESSION" else "YOUR SPACE  •  VIX HOME"
         browserContent.visibility = View.GONE
         homeScreen.visibility = View.VISIBLE
     }
@@ -330,6 +337,7 @@ class MainActivity : Activity() {
 
     private fun showMenu() {
         val options = arrayOf(
+            if (incognito) "◉   Exit incognito" else "◉   New incognito tab",
             "⌂   Home",
             "☆   Bookmarks",
             "🧩   Extensions",
@@ -341,16 +349,33 @@ class MainActivity : Activity() {
             .setTitle("VIX MENU")
             .setItems(options) { _, which ->
                 when (which) {
-                    0 -> showHome()
-                    1 -> showBookmarks()
-                    2 -> showExtensions()
-                    3 -> { toggleAdBlock(); showMenu() }
-                    4 -> showSettings()
-                    5 -> showAbout()
+                    0 -> toggleIncognito()
+                    1 -> showHome()
+                    2 -> showBookmarks()
+                    3 -> showExtensions()
+                    4 -> { toggleAdBlock(); showMenu() }
+                    5 -> showSettings()
+                    6 -> showAbout()
                 }
             }
             .setNegativeButton("CLOSE", null)
             .show()
+    }
+
+    private fun toggleIncognito() {
+        incognito = !incognito
+        web.stopLoading()
+        web.clearHistory()
+        web.clearCache(true)
+        web.clearFormData()
+        CookieManager.getInstance().removeAllCookies(null)
+        CookieManager.getInstance().flush()
+        CookieManager.getInstance().setAcceptCookie(!incognito)
+        web.settings.cacheMode = if (incognito) android.webkit.WebSettings.LOAD_NO_CACHE else android.webkit.WebSettings.LOAD_DEFAULT
+        web.settings.domStorageEnabled = !incognito
+        showHome()
+        pageLabel.text = if (incognito) "INCOGNITO SESSION" else "YOUR SPACE  •  VIX HOME"
+        Toast.makeText(this, if (incognito) "Incognito session started" else "Incognito session closed; session data cleared", Toast.LENGTH_LONG).show()
     }
 
     private fun toggleAdBlock() {
@@ -363,7 +388,7 @@ class MainActivity : Activity() {
     private fun showExtensions() {
         val status = if (adBlockEnabled()) "ON" else "OFF"
         AlertDialog.Builder(this)
-            .setTitle("VIX EXTENSIONS")
+            .setTitle("VIX LAB")
             .setMessage(
                 "BUILT-IN\n\n🛡 VIX Shield — $status\nBlocks requests to a small set of known ad and tracker hosts.\n\nCOMING LATER\n\nReader mode\nCustom extension support\n\nNote: Android System WebView cannot install Chrome Web Store extensions like desktop Chrome."
             )

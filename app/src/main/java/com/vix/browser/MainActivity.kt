@@ -66,8 +66,8 @@ class MainActivity : Activity() {
         val sub = TextView(this).apply { text = "  BROWSER"; textSize = 9f; setTextColor(blue); typeface=Typeface.DEFAULT_BOLD }
         brand.addView(sub)
         val spacer = View(this); brand.addView(spacer,LinearLayout.LayoutParams(0,1,1f))
-        val private = TextView(this).apply { text="◉"; textSize=21f; gravity=Gravity.CENTER; setTextColor(if(incognito) cyan else muted); setOnClickListener { togglePrivate() } }
-        brand.addView(private,LinearLayout.LayoutParams(dp(42),dp(42)))
+        val privateModeButton = TextView(this).apply { text="◉"; textSize=21f; gravity=Gravity.CENTER; setTextColor(if(incognito) cyan else muted); setOnClickListener { togglePrivate() } }
+        brand.addView(privateModeButton,LinearLayout.LayoutParams(dp(42),dp(42)))
         val menu = TextView(this).apply { text="☰"; textSize=22f; gravity=Gravity.CENTER; setTextColor(Color.WHITE); setOnClickListener { showVixMenu() } }
         brand.addView(menu,LinearLayout.LayoutParams(dp(42),dp(42)))
         root.addView(brand)
